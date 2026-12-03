@@ -2,16 +2,79 @@
 //  GarminDisconnectNotifyTests.swift
 //  GarminDisconnectNotifyTests
 //
-//  Created by proken_2025a_map on 2025/07/26.
-//
 
+import Foundation
+import CoreLocation
 import Testing
 @testable import GarminDisconnectNotify
 
-struct GarminDisconnectNotifyTests {
+struct LossEventTests {
 
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
+    @Test func bodyIncludesTimeAndAddress() {
+        var event = LossEvent(deviceName: "Forerunner 255S", disconnectedAt: Date())
+        event.address = "東京都渋谷区神南1丁目"
+        event.horizontalAccuracy = 14.6
+
+        let body = event.notificationBody
+        #expect(body.contains("Forerunner 255S"))
+        #expect(body.contains(event.formattedTime))
+        #expect(body.contains("東京都渋谷区神南1丁目 付近（±15m）"))
     }
 
+    @Test func bodyFallsBackToCoordinates() {
+        var event = LossEvent(deviceName: "fenix 7", disconnectedAt: Date())
+        event.apply(location: CLLocation(latitude: 35.681236, longitude: 139.767125))
+        #expect(event.placeDescription?.contains("35.68124") == true)
+        #expect(event.mapsURL?.host == "maps.apple.com")
+    }
+
+    @Test func bodyWithoutLocation() {
+        let event = LossEvent(deviceName: "Venu 3", disconnectedAt: Date())
+        #expect(event.placeDescription == nil)
+        #expect(event.mapsURL == nil)
+        #expect(event.notificationBody.contains("位置情報を取得できませんでした"))
+    }
+
+    @Test func garminNameDetection() {
+        #expect(GarminBLE.isLikelyGarmin(name: "Forerunner 255S Music"))
+        #expect(GarminBLE.isLikelyGarmin(name: "fēnix 8"))
+        #expect(!GarminBLE.isLikelyGarmin(name: "AirPods Pro"))
+    }
+}
+
+@MainActor
+struct EventStoreTests {
+
+    private func makeStore() -> (EventStore, URL) {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("events-\(UUID().uuidString).json")
+        return (EventStore(fileURL: url), url)
+    }
+
+    @Test func addUpdatePersist() {
+        let (store, url) = makeStore()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let event = LossEvent(deviceName: "Instinct 2", disconnectedAt: Date())
+        store.add(event)
+        store.update(id: event.id) { $0.address = "大阪府大阪市北区" }
+
+        let reloaded = EventStore(fileURL: url)
+        #expect(reloaded.latest?.id == event.id)
+        #expect(reloaded.latest?.address == "大阪府大阪市北区")
+    }
+
+    @Test func newestFirstAndRemove() {
+        let (store, url) = makeStore()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let a = LossEvent(deviceName: "A", disconnectedAt: Date(timeIntervalSinceNow: -60))
+        let b = LossEvent(deviceName: "B", disconnectedAt: Date())
+        store.add(a)
+        store.add(b)
+        #expect(store.events.map(\.deviceName) == ["B", "A"])
+
+        store.remove(id: b.id)
+        #expect(store.latest?.id == a.id)
+    }
 }

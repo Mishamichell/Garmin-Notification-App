@@ -6,16 +6,34 @@
 //
 
 import SwiftUI
+import UIKit
 
-@main
-struct GarminDisconnectNotifyApp: App {
-    // インスタンスを保持してアプリ存続中は常時監視
-    @StateObject private var watcher = BLEWatcher()
+/// BLE の State Restoration に間に合わせるため、監視は画面より先に起動時点で開始する
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        NotificationManager.shared.configure()
+        LocationProvider.shared.startBackgroundSupport()
 
-    var body: some Scene {
-        WindowGroup {
-            ContentView()   // UI はシンプルで OK
+        let restoredByBluetooth = launchOptions?[.bluetoothCentrals] != nil
+        if restoredByBluetooth || UserDefaults.standard.bool(forKey: SettingsKey.onboardingDone) {
+            DeviceMonitor.shared.start()
         }
+        return true
     }
 }
 
+@main
+struct GarminDisconnectNotifyApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+                .environmentObject(DeviceMonitor.shared)
+                .environmentObject(EventStore.shared)
+                .environmentObject(LocationProvider.shared)
+                .environmentObject(NotificationManager.shared)
+        }
+    }
+}
