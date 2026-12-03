@@ -45,8 +45,9 @@ struct EventDetailView: View {
             Section("記録") {
                 LabeledContent("デバイス", value: event.deviceName)
                 LabeledContent("離れた時刻", value: event.formattedDateTime)
+                LabeledContent("タイムゾーン", value: event.timeZone.localizedName(for: .standard, locale: Locale(identifier: "ja_JP")) ?? event.timeZone.identifier)
                 if let back = event.reconnectedAt {
-                    LabeledContent("再接続した時刻", value: LossEvent.dateTimeFormatter.string(from: back))
+                    LabeledContent("再接続した時刻", value: event.localDateTime(back))
                 } else {
                     LabeledContent("再接続", value: "まだ")
                 }

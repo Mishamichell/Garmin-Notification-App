@@ -199,7 +199,7 @@ struct LatestEventRow: View {
                 .font(.subheadline)
                 .foregroundStyle(event.placeDescription == nil ? .secondary : .primary)
             if let back = event.reconnectedAt {
-                Label("\(back.formatted(date: .omitted, time: .shortened)) に再接続", systemImage: "checkmark.circle")
+                Label("\(event.localTime(back)) に再接続", systemImage: "checkmark.circle")
                     .font(.caption)
                     .foregroundStyle(.green)
             }

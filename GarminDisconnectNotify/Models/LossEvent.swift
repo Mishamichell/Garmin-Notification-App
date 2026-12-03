@@ -25,10 +25,22 @@ struct LossEvent: Identifiable, Codable, Hashable {
     /// 再接続できた時刻（まだ戻っていなければ nil）
     var reconnectedAt: Date?
 
-    init(id: UUID = UUID(), deviceName: String, disconnectedAt: Date) {
+    /// 記録した場所のタイムゾーン。表示は常にこの現地時間で行い、
+    /// 後から別のタイムゾーン（日本など）で見ても変換しない。
+    /// 旧バージョンの記録には無いので Optional。
+    var timeZoneIdentifier: String?
+
+    init(id: UUID = UUID(), deviceName: String, disconnectedAt: Date,
+         timeZone: TimeZone = .current) {
         self.id = id
         self.deviceName = deviceName
         self.disconnectedAt = disconnectedAt
+        self.timeZoneIdentifier = timeZone.identifier
+    }
+
+    /// 記録時のタイムゾーン（不明な場合のみ端末の現在のタイムゾーン）
+    var timeZone: TimeZone {
+        timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
     }
 
     var coordinate: CLLocationCoordinate2D? {
@@ -61,27 +73,48 @@ struct LossEvent: Identifiable, Codable, Hashable {
 // MARK: - 表示用テキスト
 
 extension LossEvent {
-    static let timeFormatter: DateFormatter = {
+    private static var formatterCache: [String: DateFormatter] = [:]
+
+    /// 記録時のタイムゾーンで固定したフォーマッタ
+    private func formatter(_ pattern: String) -> DateFormatter {
+        let key = "\(pattern)|\(timeZone.identifier)"
+        if let cached = Self.formatterCache[key] { return cached }
         let f = DateFormatter()
         f.locale = Locale(identifier: "ja_JP")
-        f.dateFormat = "H:mm:ss"
+        f.timeZone = timeZone
+        f.dateFormat = pattern
+        Self.formatterCache[key] = f
         return f
-    }()
-
-    static let dateTimeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "ja_JP")
-        f.dateFormat = "M月d日(E) H:mm:ss"
-        return f
-    }()
-
-    var formattedTime: String {
-        Calendar.current.isDateInToday(disconnectedAt)
-            ? Self.timeFormatter.string(from: disconnectedAt)
-            : Self.dateTimeFormatter.string(from: disconnectedAt)
     }
 
-    var formattedDateTime: String { Self.dateTimeFormatter.string(from: disconnectedAt) }
+    /// 端末の現在のタイムゾーンと違う場合だけ「(GMT+1)」のように添える
+    private var zoneSuffix: String {
+        guard timeZone.secondsFromGMT(for: disconnectedAt) != TimeZone.current.secondsFromGMT(for: disconnectedAt)
+        else { return "" }
+        let abbr = timeZone.abbreviation(for: disconnectedAt) ?? timeZone.identifier
+        return " (\(abbr))"
+    }
+
+    private func isSameLocalDayAsNow(_ date: Date) -> Bool {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar.isDate(date, inSameDayAs: Date())
+    }
+
+    /// 記録時の現地時間で「H:mm:ss」または「M月d日(E) H:mm:ss」
+    func localTime(_ date: Date) -> String {
+        let pattern = isSameLocalDayAsNow(date) ? "H:mm:ss" : "M月d日(E) H:mm:ss"
+        return formatter(pattern).string(from: date) + zoneSuffix
+    }
+
+    /// 記録時の現地時間で「M月d日(E) H:mm:ss」
+    func localDateTime(_ date: Date) -> String {
+        formatter("M月d日(E) H:mm:ss").string(from: date) + zoneSuffix
+    }
+
+    var formattedTime: String { localTime(disconnectedAt) }
+
+    var formattedDateTime: String { localDateTime(disconnectedAt) }
 
     /// 「東京都渋谷区神南1丁目 付近（±15m）」のような場所の説明
     var placeDescription: String? {

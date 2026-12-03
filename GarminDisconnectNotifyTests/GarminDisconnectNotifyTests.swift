@@ -35,6 +35,28 @@ struct LossEventTests {
         #expect(event.notificationBody.contains("位置情報を取得できませんでした"))
     }
 
+    @Test func keepsLocalTimeOfRecordingPlace() throws {
+        // 2026-07-01 12:00:00 UTC にロンドン（夏時間 UTC+1）で記録 → 13:00:00 と表示されるべき
+        let date = Date(timeIntervalSince1970: 1_782_907_200)
+        let london = try #require(TimeZone(identifier: "Europe/London"))
+        let event = LossEvent(deviceName: "fenix 7", disconnectedAt: date, timeZone: london)
+
+        #expect(event.formattedDateTime.hasPrefix("7月1日(水) 13:00:00"))
+
+        // 保存→読み込み後も現地時間のまま
+        let data = try JSONEncoder().encode(event)
+        let decoded = try JSONDecoder().decode(LossEvent.self, from: data)
+        #expect(decoded.timeZoneIdentifier == "Europe/London")
+        #expect(decoded.formattedDateTime == event.formattedDateTime)
+    }
+
+    @Test func oldRecordsWithoutTimeZoneStillDecode() throws {
+        let json = #"{"id":"\#(UUID().uuidString)","deviceName":"Venu","disconnectedAt":0}"#
+        let decoded = try JSONDecoder().decode(LossEvent.self, from: Data(json.utf8))
+        #expect(decoded.timeZoneIdentifier == nil)
+        #expect(decoded.timeZone == .current)
+    }
+
     @Test func garminNameDetection() {
         #expect(GarminBLE.isLikelyGarmin(name: "Forerunner 255S Music"))
         #expect(GarminBLE.isLikelyGarmin(name: "fēnix 8"))
